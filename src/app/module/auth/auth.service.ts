@@ -1,6 +1,10 @@
 import bcrypt from "bcryptjs";
 import type { JwtPayload, SignOptions } from "jsonwebtoken";
-import { AuthProvider, Role, UserStatus } from "../../../generated/prisma/enums";
+import {
+	AuthProvider,
+	Role,
+	UserStatus,
+} from "../../../generated/prisma/enums";
 import config from "../../config";
 import { prisma } from "../../lib/prisma";
 import { jwtUtils } from "../../utils/jwt";
@@ -11,7 +15,7 @@ import type {
 	IRequestUser,
 } from "./auth.interface";
 import { googleClient } from "../../lib/googleAuth";
-import { TokenPayload } from "google-auth-library";
+import type { TokenPayload } from "google-auth-library";
 
 const registerPatient = async (payload: IRegisterPatientPayload) => {
 	const { name, password } = payload;
@@ -91,11 +95,14 @@ const loginUser = async (payload: ILoginUserPayload) => {
 		throw new Error("User is deleted");
 	}
 
-	if(user.password === null && user.googleId !== null ){
-    throw new Error("User Already Has google Regsitered Account. Try Login with google.");
+	if (user.password === null && user.googleId !== null) {
+		throw new Error(
+			"User Already Has google Regsitered Account. Try Login with google.",
+		);
 	}
 
-	const isPasswordMatched = user.password && await bcrypt.compare(password, user.password);
+	const isPasswordMatched =
+		user.password && (await bcrypt.compare(password, user.password));
 
 	if (!isPasswordMatched) {
 		throw new Error("Invalid credentials");
@@ -196,8 +203,8 @@ const refreshToken = async (token: string) => {
 };
 
 const googleLogin = async (payload: IGoogleLoginPayload) => {
-	let googleIdTokenPayload : TokenPayload | null | undefined  = null;
-  try {
+	let googleIdTokenPayload: TokenPayload | null | undefined = null;
+	try {
 		const ticket = await googleClient.verifyIdToken({
 			idToken: payload.idToken,
 			audience: config.google_client_id,
@@ -208,14 +215,14 @@ const googleLogin = async (payload: IGoogleLoginPayload) => {
 		console.log("google id token verification failed", error);
 		throw new Error("Problem with Google ID token verification");
 	}
-	
-	if(!googleIdTokenPayload) {
+
+	if (!googleIdTokenPayload) {
 		throw new Error("Invalid Google ID token");
 	}
-	if(!googleIdTokenPayload.email) {
+	if (!googleIdTokenPayload.email) {
 		throw new Error("Email not found in Google ID token");
 	}
-	if(!googleIdTokenPayload.name) {
+	if (!googleIdTokenPayload.name) {
 		throw new Error("Name not found in Google ID token");
 	}
 
@@ -224,33 +231,35 @@ const googleLogin = async (payload: IGoogleLoginPayload) => {
 			email: googleIdTokenPayload.email,
 			role: Role.PATIENT,
 			googleId: googleIdTokenPayload.sub,
-		}
-	})
+		},
+	});
 
-	let user = ifPatientExistsWithGoogleAuth
+	let user = ifPatientExistsWithGoogleAuth;
 
 	// if (!user || user.isDeleted || user.status !== UserStatus.ACTIVE) {
 	// 	throw new Error("User is inactive or not found");
 	// }
 
-	if(!ifPatientExistsWithGoogleAuth){
-
+	if (!ifPatientExistsWithGoogleAuth) {
 		const ifPatientExistsWithCredentials = await prisma.user.findUnique({
 			where: {
 				email: googleIdTokenPayload.email,
 				role: Role.PATIENT,
-				authProvider: AuthProvider.CREDENTIAL
-			}
-		})
+				authProvider: AuthProvider.CREDENTIAL,
+			},
+		});
 
-		if(ifPatientExistsWithCredentials){
-			if(ifPatientExistsWithCredentials.status === UserStatus.BLOCKED){
+		if (ifPatientExistsWithCredentials) {
+			if (ifPatientExistsWithCredentials.status === UserStatus.BLOCKED) {
 				throw new Error("User is Blocked");
 			}
-			if(!ifPatientExistsWithCredentials.emailVerified){
+			if (!ifPatientExistsWithCredentials.emailVerified) {
 				throw new Error("User is Not Verified");
 			}
-			if(ifPatientExistsWithCredentials.isDeleted || ifPatientExistsWithCredentials.status === UserStatus.DELETED){
+			if (
+				ifPatientExistsWithCredentials.isDeleted ||
+				ifPatientExistsWithCredentials.status === UserStatus.DELETED
+			) {
 				throw new Error("User is Deleted");
 			}
 
@@ -260,8 +269,8 @@ const googleLogin = async (payload: IGoogleLoginPayload) => {
 				},
 				data: {
 					googleId: googleIdTokenPayload.sub,
-				}
-			})
+				},
+			});
 		} else {
 			user = await prisma.user.create({
 				data: {
@@ -275,22 +284,21 @@ const googleLogin = async (payload: IGoogleLoginPayload) => {
 						create: {
 							name: googleIdTokenPayload.name,
 							email: googleIdTokenPayload.email,
-						}
-					}
-				}
-			})
+						},
+					},
+				},
+			});
 		}
-
 	}
 
-	if(!user){
+	if (!user) {
 		throw new Error("User Not Found");
 	}
 
-	if(user.status === UserStatus.BLOCKED){
+	if (user.status === UserStatus.BLOCKED) {
 		throw new Error("User is Blocked");
 	}
-	if(user.isDeleted || user.status === UserStatus.DELETED){
+	if (user.isDeleted || user.status === UserStatus.DELETED) {
 		throw new Error("User is Deleted");
 	}
 
