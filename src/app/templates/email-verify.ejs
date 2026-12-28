@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Verify Your Email Address</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f4f7f9; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #334155;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #f4f7f9; padding: 40px 20px;">
+    <tr>
+      <td align="center">
+        <!-- Main Container -->
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: 560px; background-color: #ffffff; border-radius: 10px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05); overflow: hidden;">
+          
+          <!-- Top Accent Bar (Medical Teal) -->
+          <tr>
+            <td style="height: 6px; background-color: #0d9488;"></td>
+          </tr>
+
+          <!-- Header -->
+          <tr>
+            <td style="padding: 32px 40px 16px 40px; text-align: left;">
+              <span style="font-size: 20px; font-weight: 700; color: #0f766e; letter-spacing: -0.5px;">
+                <%= brandName %>
+              </span>
+            </td>
+          </tr>
+
+          <!-- Body Content -->
+          <tr>
+            <td style="padding: 16px 40px 32px 40px;">
+              <h1 style="margin: 0 0 16px 0; font-size: 22px; font-weight: 600; color: #0f172a;">
+                Verify Your Email Address
+              </h1>
+
+              <p style="margin: 0 0 16px 0; font-size: 15px; line-height: 1.6; color: #475569;">
+                Welcome to <%= brandName %>, <strong><%= userName %></strong>!
+              </p>
+
+              <p style="margin: 0 0 24px 0; font-size: 15px; line-height: 1.6; color: #475569;">
+                To protect your health information and complete your portal registration, please enter the one-time verification code below:
+              </p>
+
+              <!-- OTP Box -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin: 24px 0;">
+                <tr>
+                  <td align="center" style="background-color: #f0fdfa; border: 1px dashed #14b8a6; border-radius: 8px; padding: 20px;">
+                    <span style="font-family: 'Courier New', Courier, monospace; font-size: 32px; font-weight: 700; letter-spacing: 8px; color: #0f766e;">
+                      <%= otp %>
+                    </span>
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.5; color: #64748b;">
+                This code expires in <strong><%= expiryMinutes %> minutes</strong>. Never share this verification code with anyone, including <%= brandName %> staff.
+              </p>
+
+              <!-- Unsolicited Registration Notice -->
+              <div style="background-color: #f8fafc; border-left: 3px solid #94a3b8; padding: 12px 16px; margin-top: 24px;">
+                <p style="margin: 0; font-size: 13px; line-height: 1.5; color: #475569;">
+                  <strong>Didn't create an account?</strong> If you did not register with <%= brandName %>, you can safely ignore this email or report it to <a href="mailto:<%= supportEmail %>" style="color: #0d9488; text-decoration: none;"><%= supportEmail %></a>.
+                </p>
+              </div>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background-color: #f8fafc; padding: 24px 40px; border-top: 1px solid #e2e8f0; text-align: center;">
+              <p style="margin: 0 0 8px 0; font-size: 12px; color: #64748b;">
+                &copy; <%= currentYear %> <%= brandName %>. All rights reserved.
+              </p>
+              <p style="margin: 0; font-size: 11px; color: #94a3b8; line-height: 1.4;">
+                CONFIDENTIALITY NOTICE: This automated message is intended solely for the recipient. Please do not reply directly to this email with personal health information (PHI).
+              </p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

@@ -15,6 +15,7 @@ import type {
 	IRegisterPatientPayload,
 	IRequestUser,
 	IResetPasswordPayload,
+	IVerifyEmailPayload,
 } from "./auth.interface";
 import { googleClient } from "../../lib/googleAuth";
 import type { TokenPayload } from "google-auth-library";
@@ -23,9 +24,10 @@ import { redisClient } from "../../lib/redis";
 import { transporter } from "../../lib/nodemailer";
 import ejs from 'ejs';
 import path from "path";
+import { email } from "zod";
 
 const registerPatient = async (payload: IRegisterPatientPayload) => {
-	const { name, password } = payload;
+	const { name, password, patient: patientData } = payload;
 	const email = payload.email.trim().toLowerCase();
 
 	const isUserExists = await prisma.user.findUnique({
@@ -38,23 +40,145 @@ const registerPatient = async (payload: IRegisterPatientPayload) => {
 
 	const hashedPassword = await bcrypt.hash(password, 8);
 
+	const expirationSeconds = 5 * 60; // 5 minutes
+
+	const otpKey = `verify-email-otp:${email}`;
+	const otp = crypto.randomInt(100000, 1000000).toString();
+	await redisClient.set(otpKey, otp, {
+		expiration: {
+			type: "EX",
+			value: expirationSeconds,
+		}
+	})
+	
+	const patientRegistrationKey = `register-patient-data:${email}`;
+	const redisUserDataPayload = {
+		name,
+		email,
+		password: hashedPassword,
+		patient: patientData
+	}
+	await redisClient.set(patientRegistrationKey, JSON.stringify(redisUserDataPayload), {
+		expiration: {
+			type: "EX",
+			value: expirationSeconds,
+		}
+	})
+
+	const templatePath = path.join(process.cwd(), "src/app/templates/email-verify.ejs")
+
+	const brandName = 'PH Healthcare';
+	const supportEmail = 'security@phhealthcare.com';
+
+	const htmlContent = await ejs.renderFile(templatePath, {
+		brandName,
+		userName: name,
+		otp,
+		expiryMinutes: expirationSeconds / 60,
+		supportEmail,
+		currentYear: new Date().getFullYear(),
+	});
+
+	await transporter.sendMail({
+		from: `"PH Healthcare Onboarding" <${config.email_sender}>`,
+		to: email,
+		subject: `${otp} is your ${brandName} verification code`,
+		html: htmlContent,
+		text: `Welcome to ${brandName}, ${name}!\n\nYour email verification code is: ${otp}.\nIt expires in ${expirationSeconds / 60} minutes. Never share this code with anyone.\n\nIf you did not create an account, please ignore this email or contact ${supportEmail}.`,
+	});
+};
+
+const verifyPatient = async (payload: IVerifyEmailPayload) => {
+	const email = payload.email.trim().toLowerCase();
+	const otp = payload.otp;
+
+	const isUserExists = await prisma.user.findUnique({
+		where: { email },
+	});
+
+	if (isUserExists?.emailVerified) {
+		throw new Error("email already verified");
+	}
+
+	if(isUserExists?.status === UserStatus.BLOCKED){
+		throw new Error("user is blocked");
+	}
+
+	if(isUserExists?.isDeleted || isUserExists?.status === UserStatus.DELETED){
+		throw new Error("user is deleted");
+	}
+
+	if(isUserExists?.googleId && isUserExists?.authProvider === AuthProvider.GOOGLE){
+		throw new Error("please login with google");
+	}
+
+	const otpKey = `verify-email-otp:${email}`;
+
+	const redisOtp = await redisClient.get(otpKey);
+	if(!redisOtp){
+		throw new Error("OTP expired or not found");
+	}
+	if(redisOtp !== otp){
+		throw new Error("Invalid OTP")
+	}
+	await redisClient.del([otpKey]);
+
+	const patientDataKey = `register-patient-data:${email}`;
+	const redisUserData = await redisClient.get(patientDataKey);
+	if(!redisUserData){
+		throw new Error("User Data not found");
+	}
+
+	const patientPayload: IRegisterPatientPayload = JSON.parse(redisUserData);
+
 	const createdUser = await prisma.user.create({
 		data: {
-			name,
-			email,
-			password: hashedPassword,
+			name: patientPayload.name,
+			email: patientPayload.email,
+			password: patientPayload.password,
 			role: Role.PATIENT,
 			status: UserStatus.ACTIVE,
-			emailVerified: false,
+			emailVerified: true,
 			patient: {
-				create: { name, email },
+				create: { 
+					name: patientPayload.name, 
+					email: patientPayload.email, 
+					contactNumber: patientPayload.patient?.contactNumber || null 
+				},
 			},
 		},
 		omit: { password: true },
 		include: { patient: true },
 	});
+	
+	await redisClient.del([patientDataKey]);
 
 	const { patient, ...user } = createdUser;
+
+	const templatePath = path.join(process.cwd(), "src/app/templates/wellcome-email-verified.ejs")
+	
+	const brandName = 'PH Healthcare';
+	const supportEmail = 'security@phhealthcare.com';
+	const dashboardUrl = `${process.env.FRONTEND_URL}/dashboard`;
+
+
+	const htmlContent = await ejs.renderFile(templatePath, {
+		brandName,
+		userName: user.name,
+		portalType: "patient",
+		dashboardUrl,
+		supportEmail,
+		currentYear: new Date().getFullYear(),
+	});
+
+	await transporter.sendMail({
+		from: `${brandName} <${config.email_sender}>`,
+		to: email,
+		subject: `Welcome to ${brandName} — Your account is verified`,
+		html: htmlContent,
+		text: `Welcome to ${brandName}, ${user.name}!\n\nYour email is verified and your patient portal is now active. Sign in to your dashboard at: ${dashboardUrl}\n\nNext steps:\n1. Complete your profile\n2. Enable Two-Factor Authentication\n3. Schedule or review care\n\nNeed help? Contact ${supportEmail}.`,
+	});
+
 	const jwtPayload = {
 		userId: user.id,
 		name: user.name,
@@ -80,7 +204,7 @@ const registerPatient = async (payload: IRegisterPatientPayload) => {
 		accessToken,
 		refreshToken,
 	};
-};
+}
 
 const loginUser = async (payload: ILoginUserPayload) => {
 	const { password } = payload;
@@ -278,6 +402,34 @@ const googleLogin = async (payload: IGoogleLoginPayload) => {
 					googleId: googleIdTokenPayload.sub,
 				},
 			});
+
+			const templatePath = path.join(process.cwd(), "src/app/templates/google-login-alert.ejs")
+		
+			const brandName = 'PH Healthcare';
+			const supportEmail = 'security@phhealthcare.com';
+			const securitySettingsUrl = `${config.frontend_url}/settings/security`;
+
+			const htmlContent = await ejs.renderFile(templatePath, {
+				brandName,
+				userName: user.name,
+				googleEmail: user.email,
+				loginAt: new Date().toUTCString(),
+				ipAddress: "N/A",
+				deviceInfo: "N/A",
+				securitySettingsUrl,
+				supportEmail,
+				currentYear: new Date().getFullYear(),
+			});
+
+			await transporter.sendMail({
+				from: `${brandName} <${config.email_sender}>`,
+				to: user.email,
+				subject: `Security Alert: New Google sign-in to your ${brandName} account`,
+				html: htmlContent,
+				text: `Hello ${user.name},\n\nYour ${brandName} account (previously accessed with email/password) was just signed into using Google (${user.email}) on ${new Date().toUTCString()}.\n\nIf this was you, no action is needed. If you did not authorize this, visit ${securitySettingsUrl} or contact ${supportEmail} immediately.`,
+			});
+
+
 		} else {
 			user = await prisma.user.create({
 				data: {
@@ -294,6 +446,28 @@ const googleLogin = async (payload: IGoogleLoginPayload) => {
 						},
 					},
 				},
+			});
+			const templatePath = path.join(process.cwd(), "src/app/templates/wellcome-email-verified.ejs")
+			
+			const brandName = 'PH Healthcare';
+			const supportEmail = 'security@phhealthcare.com';
+			const dashboardUrl = `${process.env.FRONTEND_URL}/dashboard`;
+
+			const htmlContent = await ejs.renderFile(templatePath, {
+					brandName,
+					userName: user.name,
+					portalType: "patient",
+					dashboardUrl,
+					supportEmail,
+					currentYear: new Date().getFullYear(),
+				});
+
+			await transporter.sendMail({
+				from: `${brandName} <${config.email_sender}>`,
+				to: user.email,
+				subject: `Welcome to ${brandName} — Your account is verified`,
+				html: htmlContent,
+				text: `Welcome to ${brandName}, ${user.name}!\n\nYour email is verified and your patient portal is now active. Sign in to your dashboard at: ${dashboardUrl}\n\nNext steps:\n1. Complete your profile\n2. Enable Two-Factor Authentication\n3. Schedule or review care\n\nNeed help? Contact ${supportEmail}.`,
 			});
 		}
 	}
@@ -337,27 +511,27 @@ const googleLogin = async (payload: IGoogleLoginPayload) => {
 const forgotPassword = async(payload: IForgotPasswordPayload) => {
 	const {email}= payload;
 
-	const isUserExits = await prisma.user.findUnique({
+	const isUserExists = await prisma.user.findUnique({
 		where: {email}
 	})
 
-	if(!isUserExits){
+	if(!isUserExists){
 		throw new Error("user not exists");
 	}
 
-	if(!isUserExits.emailVerified){
+	if(!isUserExists.emailVerified){
 		throw new Error("user is not verified");
 	}
 
-	if(isUserExits.status === UserStatus.BLOCKED){
+	if(isUserExists.status === UserStatus.BLOCKED){
 		throw new Error("user is blocked");
 	}
 
-	if(isUserExits.isDeleted || isUserExits.status === UserStatus.DELETED){
+	if(isUserExists.isDeleted || isUserExists.status === UserStatus.DELETED){
 		throw new Error("user is deleted");
 	}
 
-	if(isUserExits.googleId && isUserExits.authProvider === AuthProvider.GOOGLE){
+	if(isUserExists.googleId && isUserExists.authProvider === AuthProvider.GOOGLE){
 		throw new Error("please login with google");
 	}
 
@@ -376,7 +550,7 @@ const forgotPassword = async(payload: IForgotPasswordPayload) => {
 
 	const htmlContent = await ejs.renderFile(templatePath, {
 		brandName: 'PH Healthcare',
-		userName: isUserExits.name,
+		userName: isUserExists.name,
 		otp,
 		expiryMinutes: 5,
 		supportEmail: 'security@phhealthcare.com',
@@ -385,10 +559,10 @@ const forgotPassword = async(payload: IForgotPasswordPayload) => {
 
 	await transporter.sendMail({
 		from: `"PH Healthcare Security" <${config.email_sender}>`,
-		to: isUserExits.email,
+		to: isUserExists.email,
 		subject: `${otp} is your PH Healthcare password reset code`,
 		html: htmlContent,
-		text: `Hello ${isUserExits.name},\n\nYour password reset verification code is: ${otp}.\nIt expires in 5 minutes. Do not share this code with anyone.\n\nIf you didn't request this, please contact security@phhealthcare.com.`,
+		text: `Hello ${isUserExists.name},\n\nYour password reset verification code is: ${otp}.\nIt expires in 5 minutes. Do not share this code with anyone.\n\nIf you didn't request this, please contact security@phhealthcare.com.`,
 	});
 
 }
@@ -472,6 +646,7 @@ const resetPassword = async(payload: IResetPasswordPayload) => {
 
 export const AuthService = {
 	registerPatient,
+	verifyPatient,
 	loginUser,
 	getMe,
 	refreshToken,

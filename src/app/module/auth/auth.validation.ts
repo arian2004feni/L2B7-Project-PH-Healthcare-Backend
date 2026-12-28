@@ -20,6 +20,12 @@ const PatientRegistrationZodSchema = z.object({
     })
     .optional(),
 });
+
+const PatientVerifyZodSchema = z.object({
+  email: z.email("Enter a valid email address"),
+  otp: z.string().length(6, "OTP must be 6 digits").regex(/^\d+$/, "OTP must be a number"),
+
+});
 // .refine((data) => data.password === data.confirmPassword, {
 //     message: "Passwords do not match",
 //     path: ["confirmPassword"],
@@ -57,6 +63,7 @@ const resetPasswordZodSchema = z.object({
 
 export const UserValidation = {
   PatientRegistrationZodSchema,
+  PatientVerifyZodSchema,
   loginZodSchema,
   forgotPasswordZodSchema,
   resetPasswordZodSchema,
