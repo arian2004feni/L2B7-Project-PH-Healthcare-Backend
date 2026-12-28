@@ -379,7 +379,7 @@ const forgotPassword = async(payload: IForgotPasswordPayload) => {
 		userName: isUserExits.name,
 		otp,
 		expiryMinutes: 5,
-		supportEmail: 'security@carepulsehealth.com',
+		supportEmail: 'security@phhealthcare.com',
 		currentYear: new Date().getFullYear(),
 	});
 
