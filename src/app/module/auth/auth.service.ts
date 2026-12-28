@@ -20,6 +20,9 @@ import { googleClient } from "../../lib/googleAuth";
 import type { TokenPayload } from "google-auth-library";
 import crypto from 'crypto';
 import { redisClient } from "../../lib/redis";
+import { transporter } from "../../lib/nodemailer";
+import ejs from 'ejs';
+import path from "path";
 
 const registerPatient = async (payload: IRegisterPatientPayload) => {
 	const { name, password } = payload;
@@ -367,6 +370,26 @@ const forgotPassword = async(payload: IForgotPasswordPayload) => {
 			value: 5*60, // 5 minutes
 		}
 	})
+	
+	const templatePath = path.join(process.cwd(), "src/app/templates/forgot-password.ejs")
+	// const templatePath = path.join(__dirname, '../../templates/forgot-password.ejs');
+
+	const htmlContent = await ejs.renderFile(templatePath, {
+		brandName: 'PH Healthcare',
+		userName: isUserExits.name,
+		otp,
+		expiryMinutes: 5,
+		supportEmail: 'security@carepulsehealth.com',
+		currentYear: new Date().getFullYear(),
+	});
+
+	await transporter.sendMail({
+		from: `"PH Healthcare Security" <${config.email_sender}>`,
+		to: isUserExits.email,
+		subject: `${otp} is your PH Healthcare password reset code`,
+		html: htmlContent,
+		text: `Hello ${isUserExits.name},\n\nYour password reset verification code is: ${otp}.\nIt expires in 5 minutes. Do not share this code with anyone.\n\nIf you didn't request this, please contact security@phhealthcare.com.`,
+	});
 
 }
 
@@ -419,6 +442,32 @@ const resetPassword = async(payload: IResetPasswordPayload) => {
 	})
 
 	await redisClient.del([key]);
+
+	const templatePath = path.join(process.cwd(), "src/app/templates/reset-password-success.ejs")
+
+	
+	const brandName = 'PH Healthcare';
+	const supportEmail = 'security@phhealthcare.com';
+	const resetUrl = `${config.frontend_url}/reset-password-success`;
+
+	const htmlContent = await ejs.renderFile(templatePath, {
+		brandName,
+		userName: isUserExits.name,
+		changedAt: new Date().toUTCString(),
+		ipAddress: "N/A",
+		deviceInfo: "N/A",
+		resetUrl,
+		supportEmail,
+		currentYear: new Date().getFullYear(),
+	});
+
+	await transporter.sendMail({
+		from: `"PH Healthcare Security" <${config.email_sender}>`,
+		to: isUserExits.email,
+		subject: `Security Alert: Your ${brandName} password was changed`,
+		html: htmlContent,
+		text: `Hello ${isUserExits.name},\n\nYour ${brandName} password was successfully changed on ${new Date().toUTCString()}.\n\nIf you did not make this change, reset your password immediately at ${resetUrl} or contact ${supportEmail}.`,
+	});
 }
 
 export const AuthService = {
