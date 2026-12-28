@@ -1,4 +1,4 @@
-import z, { email } from "zod";
+import z from "zod";
 
 const PatientRegistrationZodSchema = z.object({
   name: z
@@ -26,7 +26,7 @@ const PatientRegistrationZodSchema = z.object({
 //   });
 
 const loginZodSchema = z.object({
-  email: z.string().email("Enter a valid email address"),
+  email: z.email("Enter a valid email address"),
   password: z
     .string()
     .min(8, "Password must be at least 8 characters")
@@ -38,7 +38,26 @@ const loginZodSchema = z.object({
   
 })
 
+const forgotPasswordZodSchema = z.object({
+  email: z.email("Enter a valid email address"),
+})
+
+const resetPasswordZodSchema = z.object({
+  email: z.email("Enter a valid email address"),
+  newPassword: z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .max(128, "Password must be 128 characters or fewer")
+    .regex(/[a-z]/, "Include at least one lowercase letter")
+    .regex(/[A-Z]/, "Include at least one uppercase letter")
+    .regex(/[0-9]/, "Include at least one number")
+    .regex(/[^A-Za-z0-9]/, "Include at least one special character"),
+  otp: z.string().length(6, "OTP must be 6 digits").regex(/^\d+$/, "OTP must be a number"),
+})
+
 export const UserValidation = {
   PatientRegistrationZodSchema,
-  loginZodSchema
+  loginZodSchema,
+  forgotPasswordZodSchema,
+  resetPasswordZodSchema,
 }

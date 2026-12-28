@@ -9,13 +9,17 @@ import config from "../../config";
 import { prisma } from "../../lib/prisma";
 import { jwtUtils } from "../../utils/jwt";
 import type {
+	IForgotPasswordPayload,
 	IGoogleLoginPayload,
 	ILoginUserPayload,
 	IRegisterPatientPayload,
 	IRequestUser,
+	IResetPasswordPayload,
 } from "./auth.interface";
 import { googleClient } from "../../lib/googleAuth";
 import type { TokenPayload } from "google-auth-library";
+import crypto from 'crypto';
+import { redisClient } from "../../lib/redis";
 
 const registerPatient = async (payload: IRegisterPatientPayload) => {
 	const { name, password } = payload;
@@ -327,10 +331,102 @@ const googleLogin = async (payload: IGoogleLoginPayload) => {
 	};
 };
 
+const forgotPassword = async(payload: IForgotPasswordPayload) => {
+	const {email}= payload;
+
+	const isUserExits = await prisma.user.findUnique({
+		where: {email}
+	})
+
+	if(!isUserExits){
+		throw new Error("user not exists");
+	}
+
+	if(!isUserExits.emailVerified){
+		throw new Error("user is not verified");
+	}
+
+	if(isUserExits.status === UserStatus.BLOCKED){
+		throw new Error("user is blocked");
+	}
+
+	if(isUserExits.isDeleted || isUserExits.status === UserStatus.DELETED){
+		throw new Error("user is deleted");
+	}
+
+	if(isUserExits.googleId && isUserExits.authProvider === AuthProvider.GOOGLE){
+		throw new Error("please login with google");
+	}
+
+	const otp = crypto.randomInt(100000, 1000000).toString();
+	const key = `forgot-password:${email}`;
+
+	await redisClient.set(key, otp, {
+		expiration: {
+			type: "EX",
+			value: 5*60, // 5 minutes
+		}
+	})
+
+}
+
+const resetPassword = async(payload: IResetPasswordPayload) => {
+	const {email, otp, newPassword}= payload;
+
+	const isUserExits = await prisma.user.findUnique({
+		where: {email}
+	})
+
+	if(!isUserExits){
+		throw new Error("user not exists");
+	}
+
+	if(!isUserExits.emailVerified){
+		throw new Error("user is not verified");
+	}
+
+	if(isUserExits.status === UserStatus.BLOCKED){
+		throw new Error("user is blocked");
+	}
+
+	if(isUserExits.isDeleted || isUserExits.status === UserStatus.DELETED){
+		throw new Error("user is deleted");
+	}
+
+	if(isUserExits.googleId && isUserExits.authProvider === AuthProvider.GOOGLE){
+		throw new Error("please login with google");
+	}
+
+	const key = `forgot-password:${email}`;
+
+	const redisOtp = await redisClient.get(key);
+
+	if(!redisOtp){
+		throw new Error("OTP expired or not found");
+	}
+
+	if(redisOtp !== otp){
+		throw new Error("Invalid OTP")
+	}
+
+	const hashedPassword = await bcrypt.hash(newPassword, Number(config.bcrypt_salt_rounds));
+
+	await prisma.user.update({
+		where: {email},
+		data: {
+			password: hashedPassword,
+		}
+	})
+
+	await redisClient.del([key]);
+}
+
 export const AuthService = {
 	registerPatient,
 	loginUser,
 	getMe,
 	refreshToken,
 	googleLogin,
+	forgotPassword,
+	resetPassword,
 };
